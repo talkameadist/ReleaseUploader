@@ -10,6 +10,8 @@ import { getArtistPreview } from '@/utils/artistHelpers';
 import ArtistListInput from "@/components/ui/artist-list-input";
 import { DateInput } from "@/components/ui/date-input";
 import ContributorAutocomplete from "@/components/ui/contributor-autocomplete";
+import AudioUpload from "@/components/ui/audio-upload";
+import ImageUpload from "@/components/ui/image-upload";
 
 // Toggle between old (comma-separated) and new (multi-line) artist input
 const USE_MULTI_LINE_ARTIST_INPUT = true; // Fixed with proper state management
@@ -107,6 +109,18 @@ export default function TrackForm({ track, index, onChange, onRemove, isSingleMo
 
           <AccordionContent className="px-6 pb-6">
             <div className="grid gap-6 pt-4">
+              {/* Audio Upload */}
+              <div className="pb-6 border-b border-neutral-100">
+                <Label className="text-xs uppercase tracking-wider text-neutral-500 block mb-3">קובץ אודיו</Label>
+                <AudioUpload
+                  value={track.file_url}
+                  onChange={(url) => handleChange('file_url', url)}
+                  onDurationExtracted={(duration) => handleChange('duration', duration)}
+                  expectedDuration={track.duration}
+                  label="העלה קובץ אודיו לרצועה"
+                />
+              </div>
+
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                 <div className="space-y-2">
                   <Label className="text-xs uppercase tracking-wider text-neutral-500">שם הרצועה</Label>
@@ -299,7 +313,33 @@ export default function TrackForm({ track, index, onChange, onRemove, isSingleMo
                     onCheckedChange={(checked) => handleChange('manual_isrc_entry', checked)}
                   />
                 </div>
+
+                <div className="flex items-center justify-between p-3 bg-neutral-50 rounded-lg">
+                  <div>
+                    <Label className="font-medium">שחרור כסינגל נפרד</Label>
+                    <p className="text-xs text-neutral-500">הרצועה תשוחרר גם כסינגל עצמאי</p>
+                  </div>
+                  <Switch
+                    checked={track.is_single_release || false}
+                    onCheckedChange={(checked) => handleChange('is_single_release', checked)}
+                  />
+                </div>
               </div>
+
+              {/* Single Cover Upload */}
+              {track.is_single_release && (
+                <div className="pt-6 border-t border-neutral-100">
+                  <Label className="text-xs uppercase tracking-wider text-neutral-500 block mb-3">עטיפת סינגל</Label>
+                  <ImageUpload
+                    value={track.single_cover_art_url}
+                    onChange={(url) => handleChange('single_cover_art_url', url)}
+                    label="העלה עטיפה לסינגל (אם שונה מעטיפת האלבום)"
+                  />
+                  <p className="text-xs text-neutral-500 mt-2">
+                    אם הרצועה משוחררת גם כסינגל, אפשר להעלות עטיפה נפרדת עבורה
+                  </p>
+                </div>
+              )}
 
               {track.was_pre_released && (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-4 border-t border-neutral-100">

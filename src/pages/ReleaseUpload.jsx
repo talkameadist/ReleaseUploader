@@ -18,6 +18,7 @@ export default function ReleaseUpload() {
   const [releaseTitle, setReleaseTitle] = useState("");
   const [mainCover, setMainCover] = useState(null);
   const [audioFiles, setAudioFiles] = useState([]);
+  const [isDragging, setIsDragging] = useState(false);
 
   const mainCoverInputRef = useRef(null);
   const audioInputRef = useRef(null);
@@ -26,9 +27,13 @@ export default function ReleaseUpload() {
     const file = e.target.files[0];
     if (!file) return;
 
-    const preview = URL.createObjectURL(file);
-    const mockUrl = `cover-${file.name}`;
-    setMainCover({ file, preview, url: mockUrl, isUploading: false });
+    // Convert to base64 for persistence
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      const base64Url = event.target.result;
+      setMainCover({ file, preview: base64Url, url: base64Url, isUploading: false });
+    };
+    reader.readAsDataURL(file);
   };
 
   const handleAudioSelect = (e) => {
@@ -51,18 +56,73 @@ export default function ReleaseUpload() {
     }
   };
 
+  const handleDragEnter = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragging(true);
+  };
+
+  const handleDragLeave = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragging(false);
+  };
+
+  const handleDragOver = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+  };
+
+  const handleDrop = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragging(false);
+
+    const files = Array.from(e.dataTransfer.files);
+    if (files.length === 0) return;
+
+    // Filter for WAV files only
+    const wavFiles = files.filter(file => {
+      const fileName = file.name.toLowerCase();
+      return fileName.endsWith('.wav') || file.type === 'audio/wav' || file.type === 'audio/x-wav';
+    });
+
+    if (wavFiles.length === 0) {
+      alert('אנא גרור קבצי WAV בלבד');
+      return;
+    }
+
+    const newFiles = wavFiles.map(file => ({
+      file,
+      name: file.name.replace(/\.[^/.]+$/, ""),
+      isSingle: false,
+      singleCover: null,
+      isUploading: false,
+      url: `audio-${file.name}`
+    }));
+
+    if (isMulti) {
+      setAudioFiles(prev => [...prev, ...newFiles]);
+    } else {
+      setAudioFiles([newFiles[0]]);
+    }
+  };
+
   const handleSingleCoverSelect = (trackIndex, e) => {
     const file = e.target.files[0];
     if (!file) return;
 
-    const preview = URL.createObjectURL(file);
-    const mockUrl = `single-cover-${file.name}`;
-
-    setAudioFiles(prev => {
-      const newFiles = [...prev];
-      newFiles[trackIndex].singleCover = { file, preview, url: mockUrl, isUploading: false };
-      return newFiles;
-    });
+    // Convert to base64 for persistence
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      const base64Url = event.target.result;
+      setAudioFiles(prev => {
+        const newFiles = [...prev];
+        newFiles[trackIndex].singleCover = { file, preview: base64Url, url: base64Url, isUploading: false };
+        return newFiles;
+      });
+    };
+    reader.readAsDataURL(file);
   };
 
   const removeTrack = (index) => {
@@ -78,7 +138,7 @@ export default function ReleaseUpload() {
   };
 
   const handleContinue = () => {
-    if (!mainCover?.url) {
+    if (!mainCover?.preview) {
       alert("חובה להעלות עטיפה ראשית");
       return;
     }
@@ -92,7 +152,7 @@ export default function ReleaseUpload() {
     }
 
     if (isMulti) {
-      const missingCovers = audioFiles.some(f => f.isSingle && !f.singleCover?.url);
+      const missingCovers = audioFiles.some(f => f.isSingle && !f.singleCover?.preview);
       if (missingCovers) {
         alert("סימנת שירים כסינגלים אך לא העלית להם עטיפה");
         return;
@@ -102,7 +162,7 @@ export default function ReleaseUpload() {
     const releaseData = {
       release_type: type,
       title: isMulti ? releaseTitle : audioFiles[0].name,
-      cover_art_url: mainCover.url,
+      cover_art_url: mainCover.preview,
       primary_artists: '',
       featured_artists: '',
       tracks: audioFiles.map(f => ({
@@ -110,7 +170,7 @@ export default function ReleaseUpload() {
         version: "",
         file_url: f.url,
         is_single_release: f.isSingle,
-        single_cover_art_url: f.singleCover?.url || null,
+        single_cover_art_url: f.singleCover?.preview || null,
         duration: "",
         primary_artists: "",
         featured_artists: "",
@@ -195,23 +255,31 @@ export default function ReleaseUpload() {
 
         <div className="md:col-span-2 space-y-6">
           <div className="space-y-2">
-            <Label>קבצי שמע (WAV/MP3)</Label>
+            <Label>קבצי שמע (WAV)</Label>
 
             {(!isMulti && audioFiles.length > 0) ? null : (
               <div
                 onClick={() => audioInputRef.current?.click()}
-                className="border-2 border-dashed border-neutral-300 rounded-xl p-8 text-center bg-neutral-50 hover:bg-neutral-100 hover:border-neutral-900 transition-all cursor-pointer"
+                onDragEnter={handleDragEnter}
+                onDragOver={handleDragOver}
+                onDragLeave={handleDragLeave}
+                onDrop={handleDrop}
+                className={`border-2 border-dashed rounded-xl p-8 text-center transition-all cursor-pointer ${
+                  isDragging
+                    ? 'border-neutral-900 bg-neutral-200'
+                    : 'border-neutral-300 bg-neutral-50 hover:bg-neutral-100 hover:border-neutral-900'
+                }`}
               >
                 <UploadCloud className="w-12 h-12 text-neutral-400 mx-auto mb-3" />
                 <h3 className="font-medium text-neutral-900">
                   {isMulti ? "גרור לכאן שירים או לחץ להעלאה" : "לחץ להעלאת קובץ השמע"}
                 </h3>
-                <p className="text-xs text-neutral-500 mt-1">קבצי WAV או MP3</p>
+                <p className="text-xs text-neutral-500 mt-1">קבצי WAV בלבד</p>
                 <input
                   type="file"
                   ref={audioInputRef}
                   className="hidden"
-                  accept=".wav,.mp3,audio/wav,audio/mpeg"
+                  accept=".wav,audio/wav,audio/x-wav"
                   multiple={isMulti}
                   onChange={handleAudioSelect}
                 />

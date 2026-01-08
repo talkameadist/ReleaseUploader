@@ -92,8 +92,8 @@ export default function ContributorAutocomplete({
   };
 
   const handleBlur = () => {
-    // Cache the contributor when user leaves the field
-    if (value && value.trim()) {
+    // Cache the contributor when user leaves the field (only if using global cache)
+    if (value && value.trim() && !customParticipants) {
       addContributor(value.trim());
     }
   };
@@ -102,8 +102,8 @@ export default function ContributorAutocomplete({
     const contributorName = item.label;
     onChange(contributorName);
 
-    // Cache the contributor immediately
-    if (contributorName && contributorName.trim()) {
+    // Cache the contributor immediately (only if using global cache)
+    if (contributorName && contributorName.trim() && !customParticipants) {
       addContributor(contributorName.trim());
     }
 
@@ -138,8 +138,8 @@ export default function ContributorAutocomplete({
         if (highlightedIndex >= 0 && highlightedIndex < dropdownItems.length) {
           handleSelectItem(dropdownItems[highlightedIndex]);
         } else {
-          // User pressed enter with no selection - keep typed value and cache it
-          if (value && value.trim()) {
+          // User pressed enter with no selection - keep typed value and cache it (only if using global cache)
+          if (value && value.trim() && !customParticipants) {
             addContributor(value.trim());
           }
           setIsOpen(false);

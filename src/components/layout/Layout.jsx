@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { Music2, Disc, Users } from 'lucide-react';
+import { Music2, Disc } from 'lucide-react';
 
 export default function Layout({ children }) {
   const location = useLocation();
@@ -32,19 +32,6 @@ export default function Layout({ children }) {
                 <div className="flex items-center gap-2">
                   <Disc className="w-4 h-4" />
                   ההפצות שלי
-                </div>
-              </Link>
-              <Link
-                to="/settings/contributors"
-                className={`text-sm font-medium transition-colors ${
-                  location.pathname === '/settings/contributors'
-                    ? 'text-neutral-900'
-                    : 'text-neutral-500 hover:text-neutral-900'
-                }`}
-              >
-                <div className="flex items-center gap-2">
-                  <Users className="w-4 h-4" />
-                  ניהול תורמים
                 </div>
               </Link>
             </nav>

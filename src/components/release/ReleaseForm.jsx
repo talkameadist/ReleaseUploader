@@ -7,14 +7,16 @@ import { Label } from "@/components/ui/label";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import TrackForm from "./TrackForm";
+import ContributorsTab from "./ContributorsTab";
 import { mockApi } from "@/api/mockApi";
 import { createPageUrl } from '@/utils';
 import { getArtistPreview } from '@/utils/artistHelpers';
-import { cacheContributorsFromRelease } from '@/utils/contributorCache';
 import { Loader2, CheckCircle2, Music2, Copy } from "lucide-react";
 import ArtistListInput from "@/components/ui/artist-list-input";
 import { DateInput } from "@/components/ui/date-input";
+import ImageUpload from "@/components/ui/image-upload";
 
 // Toggle between old (comma-separated) and new (multi-line) artist input
 const USE_MULTI_LINE_ARTIST_INPUT = true; // Fixed with proper state management
@@ -34,6 +36,7 @@ export default function ReleaseForm() {
     production_year: new Date().getFullYear(),
     was_released_elsewhere: false,
     original_release_date: '',
+    contributors: [], // Per-release contributor cache
     tracks: [{
       title: '',
       version: '',
@@ -68,8 +71,15 @@ export default function ReleaseForm() {
     production_year: initialData.production_year || new Date().getFullYear(),
     was_released_elsewhere: initialData.was_released_elsewhere || false,
     original_release_date: initialData.original_release_date || '',
+    contributors: initialData.contributors || [],
     tracks: initialData.tracks,
   });
+
+  const [activeTab, setActiveTab] = useState('release-info');
+  const [saveStatus, setSaveStatus] = useState('saved'); // 'saving', 'saved', 'error'
+  const [lastSaveTime, setLastSaveTime] = useState(null);
+  const [isManualSave, setIsManualSave] = useState(false); // Track if save was manual
+  const autoSaveTimerRef = React.useRef(null);
 
   const isSingleMode = formData.release_type === 'single';
   const isEditMode = !!formData.id;
@@ -96,6 +106,90 @@ export default function ReleaseForm() {
       navigate(createPageUrl('Releases'));
     },
   });
+
+  // Auto-save mutation - saves without navigating away
+  const autoSaveMutation = useMutation({
+    mutationFn: (data) => {
+      if (data.id) {
+        return mockApi.entities.Release.update(data.id, data);
+      }
+      return mockApi.entities.Release.create(data);
+    },
+    onSuccess: (savedRelease) => {
+      // Update the form with the saved release ID if it was a new draft
+      if (!formData.id && savedRelease.id) {
+        setFormData(prev => ({ ...prev, id: savedRelease.id }));
+      }
+      // Only show save status if it was a manual save
+      if (isManualSave) {
+        setSaveStatus('saved');
+        setLastSaveTime(new Date());
+
+        // Hide the save indicator after 3 seconds
+        setTimeout(() => {
+          setIsManualSave(false);
+        }, 3000);
+      }
+      queryClient.invalidateQueries(['releases']);
+    },
+    onError: (error) => {
+      console.error('Auto-save error:', error);
+      if (isManualSave) {
+        setSaveStatus('error');
+
+        // Hide the error indicator after 5 seconds
+        setTimeout(() => {
+          setIsManualSave(false);
+        }, 5000);
+      }
+    },
+  });
+
+  // Auto-save to database
+  const performAutoSave = React.useCallback(() => {
+    // Prepare the release data
+    const releaseData = {
+      ...formData,
+      status: 'draft', // Always save as draft for auto-save
+    };
+
+    // Mark as automatic save (don't show indicator)
+    setIsManualSave(false);
+
+    // Save to database
+    autoSaveMutation.mutate(releaseData);
+  }, [formData, autoSaveMutation]);
+
+  // Auto-save effect with debouncing
+  useEffect(() => {
+    // Clear existing timer
+    if (autoSaveTimerRef.current) {
+      clearTimeout(autoSaveTimerRef.current);
+    }
+
+    // Don't auto-save if form is essentially empty
+    if (!formData.title && formData.tracks.length === 1 && !formData.tracks[0].title) {
+      return;
+    }
+
+    // Don't auto-save if already saving
+    if (autoSaveMutation.isPending || createReleaseMutation.isPending) {
+      return;
+    }
+
+    // Don't show "saving" indicator for auto-save
+    // Debounce: save after 30 seconds of no changes
+    autoSaveTimerRef.current = setTimeout(() => {
+      performAutoSave();
+    }, 30000);
+
+    // Cleanup
+    return () => {
+      if (autoSaveTimerRef.current) {
+        clearTimeout(autoSaveTimerRef.current);
+      }
+    };
+  }, [formData, performAutoSave, autoSaveMutation.isPending, createReleaseMutation.isPending]);
 
   const handleChange = (field, value) => {
     setFormData(prev => ({ ...prev, [field]: value }));
@@ -137,6 +231,13 @@ export default function ReleaseForm() {
   const getReleaseParticipants = () => {
     const participants = new Set();
 
+    // Add from contributors array first (this is the cached list)
+    formData.contributors.forEach(name => {
+      if (name && name.trim()) {
+        participants.add(name.trim());
+      }
+    });
+
     // Add release-level artists
     if (formData.primary_artists) {
       formData.primary_artists.split(',').forEach(name => {
@@ -167,6 +268,63 @@ export default function ReleaseForm() {
     return Array.from(participants).sort((a, b) => a.localeCompare(b, 'he'));
   };
 
+  // Sync contributors from release data to contributors array
+  const syncContributorsFromReleaseData = () => {
+    const participants = getReleaseParticipants();
+    const currentContributors = new Set(formData.contributors.map(c => c.toLowerCase()));
+    const newContributors = [...formData.contributors];
+
+    participants.forEach(participant => {
+      if (!currentContributors.has(participant.toLowerCase())) {
+        newContributors.push(participant);
+      }
+    });
+
+    if (newContributors.length !== formData.contributors.length) {
+      setFormData(prev => ({ ...prev, contributors: newContributors }));
+    }
+  };
+
+  // Replace all occurrences of a contributor name throughout the release
+  const replaceContributorName = (oldName, newName) => {
+    const replaceInString = (str) => {
+      if (!str) return str;
+
+      // Split by comma, replace matching names (case-insensitive), and rejoin
+      return str.split(',')
+        .map(name => {
+          const trimmed = name.trim();
+          return trimmed.toLowerCase() === oldName.toLowerCase() ? newName : trimmed;
+        })
+        .join(', ');
+    };
+
+    setFormData(prev => ({
+      ...prev,
+      // Replace in release-level fields
+      primary_artists: replaceInString(prev.primary_artists),
+      featured_artists: replaceInString(prev.featured_artists),
+      // Replace in all tracks
+      tracks: prev.tracks.map(track => ({
+        ...track,
+        primary_artists: replaceInString(track.primary_artists),
+        featured_artists: replaceInString(track.featured_artists),
+        author: track.author?.toLowerCase() === oldName.toLowerCase() ? newName : track.author,
+        composer: track.composer?.toLowerCase() === oldName.toLowerCase() ? newName : track.composer,
+        producer: track.producer?.toLowerCase() === oldName.toLowerCase() ? newName : track.producer,
+        arranger: track.arranger?.toLowerCase() === oldName.toLowerCase() ? newName : track.arranger,
+      }))
+    }));
+  };
+
+  // Sync contributors when switching to Contributors tab
+  const handleTabChange = (newTab) => {
+    if (newTab === 'contributors') {
+      syncContributorsFromReleaseData();
+    }
+    setActiveTab(newTab);
+  };
+
   // Copy release-level field to all tracks
   const copyToAllTracks = (field, value) => {
     setFormData(prev => ({
@@ -176,19 +334,54 @@ export default function ReleaseForm() {
   };
 
   const handleSubmit = (status) => {
+    // Sync contributors before saving
+    syncContributorsFromReleaseData();
+
     const releaseData = {
       ...formData,
       status,
     };
 
-    // Cache contributors before submission
-    cacheContributorsFromRelease(releaseData);
+    // Mark as manual save (show indicator)
+    setIsManualSave(true);
+    setSaveStatus('saving');
 
-    createReleaseMutation.mutate(releaseData);
+    // If saving as draft, use auto-save mutation (doesn't navigate away)
+    if (status === 'draft') {
+      autoSaveMutation.mutate(releaseData);
+    } else {
+      // If submitting, use normal mutation (navigates away)
+      createReleaseMutation.mutate(releaseData);
+    }
   };
 
   return (
     <div className="space-y-8">
+      {/* Save status indicator - only shown for manual saves */}
+      {isManualSave && (
+        <div className="fixed top-4 left-4 z-50">
+          {saveStatus === 'saving' && (
+            <div className="flex items-center gap-2 bg-blue-50 text-blue-700 px-3 py-2 rounded-lg shadow-md border border-blue-200">
+              <Loader2 className="w-4 h-4 animate-spin" />
+              <span className="text-sm font-medium">שומר...</span>
+            </div>
+          )}
+          {saveStatus === 'saved' && lastSaveTime && (
+            <div className="flex items-center gap-2 bg-green-50 text-green-700 px-3 py-2 rounded-lg shadow-md border border-green-200">
+              <CheckCircle2 className="w-4 h-4" />
+              <span className="text-sm font-medium">
+                נשמר {lastSaveTime.toLocaleTimeString('he-IL', { hour: '2-digit', minute: '2-digit' })}
+              </span>
+            </div>
+          )}
+          {saveStatus === 'error' && (
+            <div className="flex items-center gap-2 bg-red-50 text-red-700 px-3 py-2 rounded-lg shadow-md border border-red-200">
+              <span className="text-sm font-medium">שגיאה בשמירה</span>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Release Preview */}
       <div>
         <h2 className="text-xl font-bold mb-4 text-neutral-900">תצוגה מקדימה</h2>
@@ -229,7 +422,17 @@ export default function ReleaseForm() {
         </Card>
       </div>
 
-      <Card className="p-8 bg-white border-neutral-200">
+      {/* Tabbed Content */}
+      <Tabs value={activeTab} onValueChange={handleTabChange}>
+        <TabsList>
+          <TabsTrigger value="release-info">פרטי ריליס</TabsTrigger>
+          <TabsTrigger value="tracks">רצועות</TabsTrigger>
+          <TabsTrigger value="contributors">תורמים</TabsTrigger>
+        </TabsList>
+
+        {/* Release Info Tab */}
+        <TabsContent value="release-info">
+          <Card className="p-8 bg-white border-neutral-200">
         <h2 className="text-2xl font-bold mb-6 text-neutral-900">ריליס</h2>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -349,6 +552,16 @@ export default function ReleaseForm() {
           </div>
         </div>
 
+        {/* Album Cover Upload */}
+        <div className="pt-6 border-t border-neutral-100">
+          <Label className="block mb-3">עטיפת אלבום</Label>
+          <ImageUpload
+            value={formData.cover_art_url}
+            onChange={(url) => handleChange('cover_art_url', url)}
+            label="העלה עטיפת אלבום"
+          />
+        </div>
+
         <div className="pt-4 border-t border-neutral-100">
           <div className="flex items-center justify-between p-3 bg-neutral-50 rounded-lg">
             <div>
@@ -374,11 +587,14 @@ export default function ReleaseForm() {
             </div>
           </div>
         )}
-      </Card>
+          </Card>
+        </TabsContent>
 
-      <div className="space-y-4">
-        <div className="flex items-center justify-between">
-          <h2 className="text-2xl font-bold text-neutral-900">מבט על</h2>
+        {/* Tracks Tab */}
+        <TabsContent value="tracks">
+          <div className="space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-2xl font-bold text-neutral-900">מבט על</h2>
           {formData.tracks.length > 1 && (
             <p className="text-sm text-neutral-500">גרור לשינוי סדר</p>
           )}
@@ -447,17 +663,29 @@ export default function ReleaseForm() {
               />
             </div>
           ))}
-        </div>
-      </div>
+            </div>
+          </div>
+        </TabsContent>
+
+        {/* Contributors Tab */}
+        <TabsContent value="contributors">
+          <ContributorsTab
+            contributors={formData.contributors}
+            onChange={(newContributors) => handleChange('contributors', newContributors)}
+            onReplaceContributor={replaceContributorName}
+            releaseData={formData}
+          />
+        </TabsContent>
+      </Tabs>
 
       <div className="flex gap-4 pt-6 border-t border-neutral-200">
         <Button
           variant="outline"
           onClick={() => handleSubmit('draft')}
-          disabled={createReleaseMutation.isPending}
+          disabled={autoSaveMutation.isPending || createReleaseMutation.isPending}
           className="flex-1"
         >
-          {createReleaseMutation.isPending ? (
+          {autoSaveMutation.isPending ? (
             <><Loader2 className="w-4 h-4 ml-2 animate-spin" /> שומר...</>
           ) : (
             'שמור כטיוטה'
@@ -465,7 +693,7 @@ export default function ReleaseForm() {
         </Button>
         <Button
           onClick={() => handleSubmit('submitted')}
-          disabled={createReleaseMutation.isPending}
+          disabled={autoSaveMutation.isPending || createReleaseMutation.isPending}
           className="flex-1 bg-neutral-900 hover:bg-neutral-800 text-white"
         >
           {createReleaseMutation.isPending ? (

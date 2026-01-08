@@ -6,7 +6,6 @@ import Releases from './pages/Releases';
 import NewRelease from './pages/NewRelease';
 import ReleaseTypeSelection from './pages/ReleaseTypeSelection';
 import ReleaseUpload from './pages/ReleaseUpload';
-import ContributorSettings from './pages/ContributorSettings';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -28,7 +27,6 @@ function App() {
             <Route path="/release-type" element={<ReleaseTypeSelection />} />
             <Route path="/release-upload" element={<ReleaseUpload />} />
             <Route path="/new-release" element={<NewRelease />} />
-            <Route path="/settings/contributors" element={<ContributorSettings />} />
           </Routes>
         </Layout>
       </Router>

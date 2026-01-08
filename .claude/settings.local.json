@@ -8,7 +8,18 @@
       "Bash(tree:*)",
       "Bash(git init:*)",
       "Bash(git add:*)",
-      "Bash(git commit:*)"
+      "Bash(git commit:*)",
+      "Bash(npx vercel --version)",
+      "Bash(npx vercel)",
+      "Bash(npx vercel:*)",
+      "Bash(dir:*)",
+      "Bash(if exist srcdata dir srcdata)",
+      "Bash(python -c:*)",
+      "Bash(if [ -d \"node_modules\" ])",
+      "Bash(then echo \"Dependencies installed\")",
+      "Bash(else echo \"Need to install dependencies\")",
+      "Bash(fi)",
+      "Bash(timeout /t 3)"
     ]
   }
 }
