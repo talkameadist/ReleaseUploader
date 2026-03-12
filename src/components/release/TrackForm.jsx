@@ -6,17 +6,11 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { Trash2 } from "lucide-react";
-import { getArtistPreview } from '@/utils/artistHelpers';
-import ArtistListInput from "@/components/ui/artist-list-input";
 import { DateInput } from "@/components/ui/date-input";
-import ContributorAutocomplete from "@/components/ui/contributor-autocomplete";
 import AudioUpload from "@/components/ui/audio-upload";
 import ImageUpload from "@/components/ui/image-upload";
 
-// Toggle between old (comma-separated) and new (multi-line) artist input
-const USE_MULTI_LINE_ARTIST_INPUT = true; // Fixed with proper state management
-
-export default function TrackForm({ track, index, onChange, onRemove, isSingleMode, releaseParticipants = [] }) {
+export default function TrackForm({ track, index, onChange, onRemove, isSingleMode }) {
   const handleChange = (field, value) => {
     onChange(index, { ...track, [field]: value });
   };
@@ -137,98 +131,6 @@ export default function TrackForm({ track, index, onChange, onRemove, isSingleMo
                     value={track.version || ''}
                     onChange={(e) => handleChange('version', e.target.value)}
                     placeholder="לדוגמא: בהופעה חיה"
-                  />
-                </div>
-
-                <div className="space-y-2">
-                  <Label className="text-xs uppercase tracking-wider text-neutral-500">אמנים ראשיים</Label>
-                  {USE_MULTI_LINE_ARTIST_INPUT ? (
-                    <ArtistListInput
-                      value={track.primary_artists}
-                      onChange={(value) => handleChange('primary_artists', value)}
-                      placeholder="שם אמן"
-                      customParticipants={releaseParticipants}
-                    />
-                  ) : (
-                    // OLD VERSION: Comma-separated input
-                    <>
-                      <Input
-                        value={track.primary_artists}
-                        onChange={(e) => handleChange('primary_artists', e.target.value)}
-                        placeholder="שמות האמנים מופרדים בפסיק"
-                      />
-                      {track.primary_artists && (
-                        <p className="text-[10px] text-neutral-400">
-                          {getArtistPreview(track.primary_artists, 'אמן', 'אמנים')}
-                        </p>
-                      )}
-                    </>
-                  )}
-                </div>
-
-                <div className="space-y-2">
-                  <Label className="text-xs uppercase tracking-wider text-neutral-500">אמנים אורחים</Label>
-                  {USE_MULTI_LINE_ARTIST_INPUT ? (
-                    <ArtistListInput
-                      value={track.featured_artists || ''}
-                      onChange={(value) => handleChange('featured_artists', value)}
-                      placeholder="שם אמן אורח"
-                      customParticipants={releaseParticipants}
-                    />
-                  ) : (
-                    // OLD VERSION: Comma-separated input
-                    <>
-                      <Input
-                        value={track.featured_artists || ''}
-                        onChange={(e) => handleChange('featured_artists', e.target.value)}
-                        placeholder="שמות האמנים האורחים מופרדים בפסיק"
-                      />
-                      {track.featured_artists && (
-                        <p className="text-[10px] text-neutral-400">
-                          {getArtistPreview(track.featured_artists, 'אמן אורח', 'אמנים אורחים')}
-                        </p>
-                      )}
-                    </>
-                  )}
-                </div>
-
-                <div className="space-y-2">
-                  <Label className="text-xs uppercase tracking-wider text-neutral-500">מחבר</Label>
-                  <ArtistListInput
-                    value={track.author || ''}
-                    onChange={(value) => handleChange('author', value)}
-                    placeholder="שם המחבר"
-                    customParticipants={releaseParticipants}
-                  />
-                </div>
-
-                <div className="space-y-2">
-                  <Label className="text-xs uppercase tracking-wider text-neutral-500">מלחין</Label>
-                  <ArtistListInput
-                    value={track.composer || ''}
-                    onChange={(value) => handleChange('composer', value)}
-                    placeholder="שם המלחין"
-                    customParticipants={releaseParticipants}
-                  />
-                </div>
-
-                <div className="space-y-2">
-                  <Label className="text-xs uppercase tracking-wider text-neutral-500">מפיק</Label>
-                  <ArtistListInput
-                    value={track.producer || ''}
-                    onChange={(value) => handleChange('producer', value)}
-                    placeholder="שם המפיק"
-                    customParticipants={releaseParticipants}
-                  />
-                </div>
-
-                <div className="space-y-2">
-                  <Label className="text-xs uppercase tracking-wider text-neutral-500">מעבד</Label>
-                  <ArtistListInput
-                    value={track.arranger || ''}
-                    onChange={(value) => handleChange('arranger', value)}
-                    placeholder="שם המעבד"
-                    customParticipants={releaseParticipants}
                   />
                 </div>
 

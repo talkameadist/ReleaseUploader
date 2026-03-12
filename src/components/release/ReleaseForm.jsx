@@ -13,7 +13,7 @@ import ContributorsTab from "./ContributorsTab";
 import { mockApi } from "@/api/mockApi";
 import { createPageUrl } from '@/utils';
 import { getArtistPreview } from '@/utils/artistHelpers';
-import { Loader2, CheckCircle2, Music2, Copy } from "lucide-react";
+import { Loader2, CheckCircle2, Music2 } from "lucide-react";
 import ArtistListInput from "@/components/ui/artist-list-input";
 import { DateInput } from "@/components/ui/date-input";
 import ImageUpload from "@/components/ui/image-upload";
@@ -192,13 +192,126 @@ export default function ReleaseForm() {
   }, [formData, performAutoSave, autoSaveMutation.isPending, createReleaseMutation.isPending]);
 
   const handleChange = (field, value) => {
-    setFormData(prev => ({ ...prev, [field]: value }));
+    if (field === 'primary_artists' || field === 'featured_artists') {
+      setFormData(prev => {
+        // Mirror the value into every track (no contributor pool update here — that
+        // happens on blur via addArtistsToContributors to avoid caching partial input)
+        const updatedTracks = prev.tracks.map(track => ({
+          ...track,
+          [field]: value,
+        }));
+
+        return {
+          ...prev,
+          [field]: value,
+          tracks: updatedTracks,
+        };
+      });
+    } else {
+      setFormData(prev => ({ ...prev, [field]: value }));
+    }
+  };
+
+  // Called on blur/Enter — adds fully-typed names to the contributors pool
+  // Also enforces mutual exclusivity: if a name appears in primary_artists it is
+  // removed from featured_artists (and vice versa) at both release and track level.
+  const addArtistsToContributors = (field) => {
+    const oppositeField = field === 'primary_artists' ? 'featured_artists'
+                        : field === 'featured_artists' ? 'primary_artists'
+                        : null;
+    setFormData(prev => {
+      const value = prev[field];
+      const incomingNames = (value || '').split(',').map(s => s.trim()).filter(Boolean);
+      const incomingLower = new Set(incomingNames.map(n => n.toLowerCase()));
+
+      // 1. Add to contributors pool
+      const existingLower = new Set(prev.contributors.map(c => c.toLowerCase()));
+      const updatedContributors = [...prev.contributors];
+      incomingNames.forEach(name => {
+        if (!existingLower.has(name.toLowerCase())) {
+          updatedContributors.push(name);
+          existingLower.add(name.toLowerCase());
+        }
+      });
+
+      // 2. Mutual exclusivity — clean opposite release-level field and tracks
+      let newOppositeValue = prev[oppositeField] ?? '';
+      let updatedTracks = prev.tracks;
+      if (oppositeField && incomingLower.size > 0) {
+        const oppNames = (prev[oppositeField] || '').split(',').map(s => s.trim()).filter(Boolean);
+        const filteredOpp = oppNames.filter(n => !incomingLower.has(n.toLowerCase()));
+        newOppositeValue = filteredOpp.join(', ');
+
+        if (filteredOpp.length !== oppNames.length) {
+          updatedTracks = prev.tracks.map(track => {
+            const trackOpp = (track[oppositeField] || '').split(',').map(s => s.trim()).filter(Boolean);
+            const filteredTrackOpp = trackOpp.filter(n => !incomingLower.has(n.toLowerCase()));
+            if (filteredTrackOpp.length === trackOpp.length) return track;
+            return { ...track, [oppositeField]: filteredTrackOpp.join(', ') };
+          });
+        }
+      }
+
+      const poolChanged = updatedContributors.length !== prev.contributors.length;
+      const oppositeChanged = oppositeField && newOppositeValue !== (prev[oppositeField] || '');
+      if (!poolChanged && !oppositeChanged) return prev;
+
+      return {
+        ...prev,
+        contributors: updatedContributors,
+        ...(oppositeField ? { [oppositeField]: newOppositeValue } : {}),
+        tracks: updatedTracks,
+      };
+    });
   };
 
   const handleTrackChange = (index, updatedTrack) => {
     const newTracks = [...formData.tracks];
     newTracks[index] = updatedTrack;
     setFormData(prev => ({ ...prev, tracks: newTracks }));
+  };
+
+  // Remove a contributor from the pool AND cascade-remove from every track cell — single state update
+  const contributorFields = ['primary_artists', 'featured_artists', 'author', 'composer', 'producer', 'arranger'];
+  const handleRemoveContributor = (name) => {
+    const nameLower = name.toLowerCase();
+    setFormData(prev => {
+      const updatedContributors = prev.contributors.filter(c => c !== name);
+      const updatedTracks = prev.tracks.map(track => {
+        const updatedTrack = { ...track };
+        contributorFields.forEach(field => {
+          const parts = (track[field] || '').split(',').map(s => s.trim()).filter(Boolean);
+          if (parts.some(n => n.toLowerCase() === nameLower)) {
+            updatedTrack[field] = parts.filter(n => n.toLowerCase() !== nameLower).join(', ');
+          }
+        });
+        return updatedTrack;
+      });
+      return { ...prev, contributors: updatedContributors, tracks: updatedTracks };
+    });
+  };
+
+  // Add a contributor to ALL tracks for a given role field — single state update
+  // Enforces mutual exclusivity: adding as Primary removes from Featured, and vice versa
+  const handleAddToAllTracks = (field, name) => {
+    const nameLower = name.toLowerCase();
+    const oppositeField = field === 'primary_artists' ? 'featured_artists'
+                        : field === 'featured_artists' ? 'primary_artists'
+                        : null;
+    setFormData(prev => {
+      const updatedTracks = prev.tracks.map(track => {
+        const parts = (track[field] || '').split(',').map(s => s.trim()).filter(Boolean);
+        if (parts.some(n => n.toLowerCase() === nameLower)) return track;
+        let updatedTrack = { ...track, [field]: [...parts, name].join(', ') };
+        if (oppositeField) {
+          const oppParts = (updatedTrack[oppositeField] || '')
+            .split(',').map(s => s.trim()).filter(s => s && s.toLowerCase() !== nameLower);
+          updatedTrack[oppositeField] = oppParts.join(', ');
+        }
+        return updatedTrack;
+      });
+      return { ...prev, tracks: updatedTracks };
+    });
   };
 
   const handleRemoveTrack = (index) => {
@@ -325,14 +438,6 @@ export default function ReleaseForm() {
     setActiveTab(newTab);
   };
 
-  // Copy release-level field to all tracks
-  const copyToAllTracks = (field, value) => {
-    setFormData(prev => ({
-      ...prev,
-      tracks: prev.tracks.map(track => ({ ...track, [field]: value }))
-    }));
-  };
-
   const handleSubmit = (status) => {
     // Sync contributors before saving
     syncContributorsFromReleaseData();
@@ -450,29 +555,18 @@ export default function ReleaseForm() {
             <DateInput
               value={formData.release_date}
               onChange={(value) => handleChange('release_date', value)}
+              minDate={new Date(Date.now() + 21 * 24 * 60 * 60 * 1000).toISOString().split('T')[0]}
+              showDayWarnings={true}
             />
           </div>
 
           <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <Label>אמנים ראשיים</Label>
-              {formData.primary_artists && !isSingleMode && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => copyToAllTracks('primary_artists', formData.primary_artists)}
-                  className="text-xs h-7 text-blue-600 hover:text-blue-700 hover:bg-blue-50"
-                >
-                  <Copy className="w-3 h-3 ml-1" />
-                  העתק לכל הרצועות
-                </Button>
-              )}
-            </div>
+            <Label>אמנים ראשיים</Label>
             {USE_MULTI_LINE_ARTIST_INPUT ? (
               <ArtistListInput
                 value={formData.primary_artists}
                 onChange={(value) => handleChange('primary_artists', value)}
+                onBlur={() => addArtistsToContributors('primary_artists')}
                 placeholder="שם אמן"
                 customParticipants={getReleaseParticipants()}
               />
@@ -494,25 +588,12 @@ export default function ReleaseForm() {
           </div>
 
           <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <Label>אמנים אורחים (אופציונלי)</Label>
-              {formData.featured_artists && !isSingleMode && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => copyToAllTracks('featured_artists', formData.featured_artists)}
-                  className="text-xs h-7 text-blue-600 hover:text-blue-700 hover:bg-blue-50"
-                >
-                  <Copy className="w-3 h-3 ml-1" />
-                  העתק לכל הרצועות
-                </Button>
-              )}
-            </div>
+            <Label>אמנים אורחים (אופציונלי)</Label>
             {USE_MULTI_LINE_ARTIST_INPUT ? (
               <ArtistListInput
                 value={formData.featured_artists}
                 onChange={(value) => handleChange('featured_artists', value)}
+                onBlur={() => addArtistsToContributors('featured_artists')}
                 placeholder="שם אמן אורח"
                 customParticipants={getReleaseParticipants()}
               />
@@ -659,7 +740,6 @@ export default function ReleaseForm() {
                 onChange={handleTrackChange}
                 onRemove={handleRemoveTrack}
                 isSingleMode={isSingleMode}
-                releaseParticipants={getReleaseParticipants()}
               />
             </div>
           ))}
@@ -672,8 +752,11 @@ export default function ReleaseForm() {
           <ContributorsTab
             contributors={formData.contributors}
             onChange={(newContributors) => handleChange('contributors', newContributors)}
+            onRemoveContributor={handleRemoveContributor}
             onReplaceContributor={replaceContributorName}
             releaseData={formData}
+            onTrackChange={handleTrackChange}
+            onAddToAllTracks={handleAddToAllTracks}
           />
         </TabsContent>
       </Tabs>

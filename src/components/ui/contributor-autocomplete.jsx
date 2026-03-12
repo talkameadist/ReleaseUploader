@@ -11,6 +11,7 @@ import { Plus } from "lucide-react";
 export default function ContributorAutocomplete({
   value,
   onChange,
+  onBlur,
   placeholder = "שם משתתף",
   className,
   customParticipants
@@ -96,6 +97,8 @@ export default function ContributorAutocomplete({
     if (value && value.trim() && !customParticipants) {
       addContributor(value.trim());
     }
+    // Notify parent so it can add fully-typed names to its own pool
+    onBlur?.();
   };
 
   const handleSelectItem = (item) => {

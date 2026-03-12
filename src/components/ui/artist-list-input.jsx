@@ -5,7 +5,7 @@ import { X, Plus, GripVertical } from "lucide-react";
 import { cn } from "@/utils";
 import ContributorAutocomplete from "@/components/ui/contributor-autocomplete";
 
-export default function ArtistListInput({ value, onChange, placeholder = "שם אמן", className, customParticipants }) {
+export default function ArtistListInput({ value, onChange, onBlur, placeholder = "שם אמן", className, customParticipants }) {
   // Parse initial value into array
   const parseValue = (val) => {
     if (!val || val.trim() === '') return [''];
@@ -94,6 +94,7 @@ export default function ArtistListInput({ value, onChange, placeholder = "שם �
           <ContributorAutocomplete
             value={artist}
             onChange={(newValue) => handleArtistChange(index, newValue)}
+            onBlur={onBlur}
             placeholder={placeholder}
             className="flex-1"
             customParticipants={customParticipants}
